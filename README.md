@@ -1,0 +1,105 @@
+# Bot checklist công việc trên Telegram
+
+Nhắn tin tự nhiên cho bot → bot ghi thành **việc cần làm** hoặc **ý tưởng**, thêm vào **Google Calendar**, và **nhắc** khi đến giờ.
+
+## Bot làm được gì
+
+| Bạn nhắn | Bot làm |
+|---|---|
+| `mai 9h gọi khách hàng A` | Thêm việc lúc 09:00 ngày mai, lên lịch |
+| `3h chiều thứ 6 họp team` | 15:00 thứ Sáu gần nhất |
+| `tập thể dục 6h sáng mỗi ngày` | Việc lặp lại hằng ngày |
+| `thứ 7 đi siêu thị` | Việc cả ngày (chỉ có trong tóm tắt sáng) |
+| `ý tưởng: làm video review` | Lưu vào danh sách ý tưởng |
+| Nhiều dòng | Mỗi dòng thành một mục |
+
+- **Nhắc việc:** trước 15 phút → đúng giờ → nhắc lại mỗi 30 phút (tối đa 3 lần) nếu chưa bấm ✅.
+- **Nút bấm** trên mỗi lời nhắc: ✅ Xong · ⏰ +15' · ⏰ +1h · 🗑 Hủy · ⛔ Dừng lặp.
+- **7:00 sáng** bot gửi danh sách việc hôm nay và việc quá hạn.
+- **Lệnh:** `/today`, `/tomorrow`, `/week`, `/ideas`, `/x12` (mở mục số 12).
+
+Mọi thông số (phút nhắc trước, giờ tóm tắt...) chỉnh trong file `.env`.
+
+---
+
+## Cài đặt (khoảng 20 phút)
+
+### Bước 1: Tạo bot Telegram
+1. Mở Telegram, tìm **@BotFather** → gõ `/newbot` → đặt tên → nhận **token** (dạng `123456:ABC...`).
+2. Tìm **@userinfobot** → bấm Start → nhận **User ID** của bạn (dãy số).
+
+### Bước 2: Lấy khóa Claude API
+1. Vào https://console.anthropic.com → đăng ký → nạp tiền (tối thiểu 5 USD).
+2. Mục **API Keys** → **Create Key** → sao chép khóa `sk-ant-...`.
+
+> **Chi phí:** mặc định dùng `claude-opus-5-5` (hiểu tiếng Việt tốt nhất), khoảng 0,3–0,5 cent mỗi tin nhắn,
+> tức khoảng 1–3 USD/tháng nếu nhắn 20 tin/ngày. Muốn rẻ hơn khoảng 40 lần thì đặt
+> `CLAUDE_MODEL=claude-haiku-5-5`, nhưng có thể hiểu sai câu phức tạp nhiều hơn.
+
+### Bước 3: Kết nối Google Calendar (có thể bỏ qua, làm sau)
+1. Vào https://console.cloud.google.com → tạo project mới.
+2. **APIs & Services → Library** → tìm **Google Calendar API** → **Enable**.
+3. **APIs & Services → Credentials → Create credentials → Service account** → đặt tên → **Done**.
+4. Bấm vào service account vừa tạo → tab **Keys → Add key → JSON** → tải file về, đổi tên thành `service-account.json`.
+   Sao chép địa chỉ email của service account (dạng `ten@project.iam.gserviceaccount.com`).
+5. Mở **Google Calendar** trên máy tính → ⚙️ cạnh lịch của bạn → **Cài đặt và chia sẻ** →
+   **Chia sẻ với những người cụ thể** → thêm email service account, quyền **"Thực hiện thay đổi đối với sự kiện"**.
+6. Cũng trong trang đó, kéo xuống **Tích hợp lịch** → sao chép **ID lịch** (với lịch chính thường là Gmail của bạn).
+
+### Bước 4: Điền cấu hình
+```bash
+cp .env.example .env
+```
+Mở `.env`, điền `TELEGRAM_BOT_TOKEN`, `ALLOWED_USER_ID`, `ANTHROPIC_API_KEY`,
+và nếu làm Bước 3 thì thêm `GOOGLE_CALENDAR_ID`. Đặt file `service-account.json` vào thư mục `data/`.
+
+### Bước 5: Chạy bot 24/7
+
+Bot phải chạy liên tục thì mới nhắc đúng giờ. Có hai cách:
+
+**Cách A: VPS (khuyên dùng, khoảng 4–5 USD/tháng, ví dụ Vultr, DigitalOcean, Hetzner, hoặc VPS Việt Nam)**
+```bash
+# Trên VPS Ubuntu đã cài Docker
+git clone <repo-của-bạn> todo-bot && cd todo-bot
+cp .env.example .env && nano .env          # điền cấu hình
+mkdir -p data && cp /đường-dẫn/service-account.json data/
+docker compose up -d --build                # chạy nền, tự khởi động lại
+docker compose logs -f                      # xem log
+```
+
+**Cách B: Railway (https://railway.app, khoảng 5 USD/tháng, không cần biết server)**
+1. Đưa thư mục này lên GitHub (file `.env` và `service-account.json` **không** được đưa lên vì đã có trong `.gitignore`).
+2. Railway → **New Project → Deploy from GitHub repo** → chọn repo (Railway tự nhận Dockerfile).
+3. **Variables:** thêm các biến trong `.env.example`.
+4. **Volume:** thêm một volume gắn vào `/data` (để không mất dữ liệu khi khởi động lại).
+5. Google Calendar trên Railway: dán **toàn bộ nội dung** file `service-account.json` vào biến
+   `GOOGLE_SERVICE_ACCOUNT_JSON`.
+
+**Chạy thử trên máy tính:**
+```bash
+pip install -r requirements.txt
+# trong .env đặt DB_PATH=todo.db và GOOGLE_SERVICE_ACCOUNT_FILE=data/service-account.json
+python -m bot.main
+```
+
+### Bước 6: Dùng
+Mở bot trên Telegram → `/start` → nhắn thử `5 phút nữa uống nước`.
+
+---
+
+## Cấu trúc code
+```
+bot/
+  main.py      Telegram: lệnh, tin nhắn, nút bấm, việc định kỳ
+  service.py   Nghiệp vụ: thêm/xong/hoãn/hủy, nhắc việc, tóm tắt
+  parser.py    Claude hiểu câu tiếng Việt → JSON có cấu trúc
+  schedule.py  Tính lần lặp kế tiếp, quyết định khi nào nhắc
+  gcal.py      Đồng bộ Google Calendar
+  db.py        SQLite
+tests/         pytest (chạy: pip install -r requirements-dev.txt && pytest)
+```
+
+## Ghi chú
+- Chỉ người có `ALLOWED_USER_ID` dùng được bot. Người khác nhắn sẽ chỉ thấy User ID của họ.
+- Việc lặp lại hiện trên lịch là **một chuỗi sự kiện**. Bấm ✅ trong bot không đổi lịch, ⛔ Dừng lặp thì xóa cả chuỗi.
+- Bot tự nhắc, nên sự kiện trên Google Calendar được tắt thông báo để điện thoại không báo hai lần.

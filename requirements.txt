@@ -1,0 +1,5 @@
+anthropic>=2.18,<3
+python-telegram-bot[job-queue]==22.8
+google-api-python-client>=2.200
+google-auth>=2.60
+tzdata
