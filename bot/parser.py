@@ -108,12 +108,29 @@ def convert(data: dict, tz: ZoneInfo) -> ParseResult:
 
 
 class MessageParser:
-    def __init__(self, model: str, tz: ZoneInfo):
-        self.client = anthropic.AsyncAnthropic()
+    """Có khóa Claude: dùng Claude (hiểu câu tốt nhất), lỗi thì tự chuyển sang quy tắc.
+    Không có khóa: dùng bộ quy tắc trong rules.py."""
+
+    def __init__(self, model: str, tz: ZoneInfo, use_claude: bool = True):
+        self.client = anthropic.AsyncAnthropic() if use_claude else None
         self.model = model
         self.tz = tz
 
+    @property
+    def mode(self) -> str:
+        return "Claude AI" if self.client else "cơ bản (quy tắc)"
+
     async def parse(self, text: str, now_local: datetime) -> ParseResult:
+        from .rules import parse_rules  # import muộn để tránh vòng lặp import
+        if self.client is None:
+            return parse_rules(text, now_local)
+        try:
+            return await self._parse_claude(text, now_local)
+        except ParseError as e:
+            log.warning("Claude không dùng được (%s) — chuyển sang bộ quy tắc", e)
+            return parse_rules(text, now_local)
+
+    async def _parse_claude(self, text: str, now_local: datetime) -> ParseResult:
         try:
             resp = await self.client.beta.messages.create(
                 model=self.model,
@@ -128,18 +145,20 @@ class MessageParser:
         except anthropic.APIConnectionError as e:
             raise ParseError("Không kết nối được Claude API") from e
         except anthropic.RateLimitError as e:
-            raise ParseError("Claude API đang quá tải, thử lại sau ít phút") from e
+            raise ParseError("Claude API đang quá tải") from e
         except anthropic.AuthenticationError as e:
             raise ParseError("ANTHROPIC_API_KEY không hợp lệ") from e
         except anthropic.APIStatusError as e:
-            log.exception("Claude API lỗi")
             raise ParseError(f"Claude API lỗi ({e.status_code})") from e
 
         if resp.stop_reason == "refusal":
             raise ParseError("Claude từ chối xử lý tin nhắn này")
         if resp.stop_reason == "max_tokens":
-            raise ParseError("Tin nhắn quá dài, hãy tách nhỏ")
+            raise ParseError("Tin nhắn quá dài")
         text_out = next((b.text for b in resp.content if b.type == "text"), None)
         if not text_out:
             raise ParseError("Claude không trả về kết quả")
-        return convert(json.loads(text_out), self.tz)
+        try:
+            return convert(json.loads(text_out), self.tz)
+        except (ValueError, KeyError) as e:
+            raise ParseError("Kết quả Claude không đọc được") from e

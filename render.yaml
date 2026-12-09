@@ -16,7 +16,7 @@ services:
         sync: false
       - key: ALLOWED_USER_ID
         sync: false
-      - key: ANTHROPIC_API_KEY
+      - key: ANTHROPIC_API_KEY   # tùy chọn — để trống vẫn chạy (chế độ cơ bản)
         sync: false
       - key: GOOGLE_CALENDAR_ID
         sync: false

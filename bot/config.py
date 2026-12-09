@@ -1,8 +1,11 @@
 """Đọc cấu hình từ biến môi trường."""
+import logging
 import os
 from dataclasses import dataclass
 from datetime import time
 from zoneinfo import ZoneInfo
+
+log = logging.getLogger(__name__)
 
 
 def _load_dotenv(path: str = ".env") -> None:
@@ -32,6 +35,7 @@ class Config:
     gcal_id: str | None
     gcal_sa_file: str | None
     gcal_sa_json: str | None
+    use_claude: bool = False
 
 
 def _env(key: str, default: str = "") -> str:
@@ -42,7 +46,7 @@ def _env(key: str, default: str = "") -> str:
 def load_config() -> Config:
     _load_dotenv()
     errors = []
-    missing = [k for k in ("TELEGRAM_BOT_TOKEN", "ALLOWED_USER_ID", "ANTHROPIC_API_KEY") if not _env(k)]
+    missing = [k for k in ("TELEGRAM_BOT_TOKEN", "ALLOWED_USER_ID") if not _env(k)]
     if missing:
         errors.append(f"Thiếu biến môi trường: {', '.join(missing)}")
     token = _env("TELEGRAM_BOT_TOKEN")
@@ -51,11 +55,13 @@ def load_config() -> Config:
     uid = _env("ALLOWED_USER_ID")
     if uid and not uid.lstrip("-").isdigit():
         errors.append(f"ALLOWED_USER_ID phải là dãy số (lấy từ @userinfobot), đang là: {uid!r}")
+    # Khóa Claude là TÙY CHỌN: thiếu hoặc sai dạng thì bot chạy chế độ cơ bản (quy tắc)
     key = _env("ANTHROPIC_API_KEY")
-    if key:
+    use_claude = key.startswith("sk-ant-")
+    if use_claude:
         os.environ["ANTHROPIC_API_KEY"] = key  # SDK đọc lại bản đã làm sạch
-        if not key.startswith("sk-ant-"):
-            errors.append("ANTHROPIC_API_KEY sai dạng (phải bắt đầu bằng sk-ant-)")
+    elif key:
+        log.warning("ANTHROPIC_API_KEY sai dạng (phải bắt đầu bằng sk-ant-) — bỏ qua, dùng chế độ cơ bản")
     summary = _env("DAILY_SUMMARY_TIME", "07:00")
     try:
         hh, mm = (int(x) for x in summary.split(":"))
@@ -96,4 +102,5 @@ def load_config() -> Config:
         gcal_id=_env("GOOGLE_CALENDAR_ID") or None,
         gcal_sa_file=_env("GOOGLE_SERVICE_ACCOUNT_FILE") or None,
         gcal_sa_json=os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip() or None,
+        use_claude=use_claude,
     )

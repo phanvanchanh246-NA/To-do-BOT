@@ -28,7 +28,12 @@ Mọi thông số (phút nhắc trước, giờ tóm tắt...) chỉnh trong fil
 1. Mở Telegram, tìm **@BotFather** → gõ `/newbot` → đặt tên → nhận **token** (dạng `123456:ABC...`).
 2. Tìm **@userinfobot** → bấm Start → nhận **User ID** của bạn (dãy số).
 
-### Bước 2: Lấy khóa Claude API
+### Bước 2: Lấy khóa Claude API (tùy chọn, có thể bỏ qua)
+
+**Không có khóa bot vẫn chạy** ở chế độ cơ bản: hiểu các câu dạng `mai 9h ...`, `3h chiều thứ 6 ...`,
+`30 phút nữa ...`, `thứ 7 ...`, `15/12 ...`, `... mỗi ngày`, `ý tưởng: ...`. Có khóa thì bot dùng Claude,
+hiểu được câu tự do, phức tạp hơn; nếu Claude lỗi, bot tự quay về chế độ cơ bản.
+
 1. Vào https://console.anthropic.com → đăng ký → nạp tiền (tối thiểu 5 USD).
 2. Mục **API Keys** → **Create Key** → sao chép khóa `sk-ant-...`.
 
@@ -50,7 +55,7 @@ Mọi thông số (phút nhắc trước, giờ tóm tắt...) chỉnh trong fil
 ```bash
 cp .env.example .env
 ```
-Mở `.env`, điền `TELEGRAM_BOT_TOKEN`, `ALLOWED_USER_ID`, `ANTHROPIC_API_KEY`,
+Mở `.env`, điền `TELEGRAM_BOT_TOKEN`, `ALLOWED_USER_ID` (bắt buộc), `ANTHROPIC_API_KEY` (tùy chọn),
 và nếu làm Bước 3 thì thêm `GOOGLE_CALENDAR_ID`. Đặt file `service-account.json` vào thư mục `data/`.
 
 ### Bước 5: Chạy bot 24/7
@@ -77,8 +82,8 @@ docker compose logs -f                      # xem log
 
 **Cách C: Render (https://render.com, khoảng 7–8 USD/tháng)**
 1. Render → **New → Blueprint** → kết nối GitHub → chọn kho `To-do-BOT`.
-2. Render đọc file `render.yaml` và hỏi các biến bí mật: điền `TELEGRAM_BOT_TOKEN`, `ALLOWED_USER_ID`,
-   `ANTHROPIC_API_KEY`; hai biến Google có thể để trống.
+2. Render đọc file `render.yaml` và hỏi các biến bí mật: **bắt buộc** điền `TELEGRAM_BOT_TOKEN`, `ALLOWED_USER_ID`;
+   `ANTHROPIC_API_KEY` và hai biến Google có thể để trống.
 3. Bấm **Apply** → chờ build xong → mở Telegram gõ `/start`.
 
 **Chạy thử trên máy tính:**
@@ -99,6 +104,7 @@ bot/
   main.py      Telegram: lệnh, tin nhắn, nút bấm, việc định kỳ
   service.py   Nghiệp vụ: thêm/xong/hoãn/hủy, nhắc việc, tóm tắt
   parser.py    Claude hiểu câu tiếng Việt → JSON có cấu trúc
+  rules.py     Hiểu câu bằng quy tắc (khi chưa có khóa Claude)
   schedule.py  Tính lần lặp kế tiếp, quyết định khi nào nhắc
   gcal.py      Đồng bộ Google Calendar
   db.py        SQLite

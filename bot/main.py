@@ -60,7 +60,7 @@ class TodoBot:
         gcal = GoogleCalendar(cfg.gcal_id, cfg.gcal_sa_file, str(cfg.tz), cfg.gcal_sa_json)
         self.svc = TodoService(self.db, gcal, cfg.tz, cfg.remind_before_min,
                                cfg.nag_interval_min, cfg.nag_max_times)
-        self.parser = MessageParser(cfg.claude_model, cfg.tz)
+        self.parser = MessageParser(cfg.claude_model, cfg.tz, cfg.use_claude)
 
     # ---------- tiện ích ----------
     def _allowed(self, update: Update) -> bool:
@@ -83,7 +83,8 @@ class TodoBot:
                 f"Bot riêng tư. User ID của bạn: {update.effective_user.id}")
             return
         self.db.set_kv("chat_id", str(update.effective_chat.id))
-        await self._reply(update, HELP.format(before=self.cfg.remind_before_min))
+        await self._reply(update, HELP.format(before=self.cfg.remind_before_min)
+                          + f"\n\n⚙️ Chế độ hiểu câu: <b>{self.parser.mode}</b>")
 
     async def cmd_today(self, update: Update, ctx) -> None:
         if self._allowed(update):
@@ -233,8 +234,9 @@ def main() -> None:
     logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s", level=logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     cfg = load_config()
-    log.info("Cấu hình OK — user %s, model %s, lịch Google: %s, dữ liệu: %s",
-             cfg.allowed_user_id, cfg.claude_model, "bật" if cfg.gcal_id else "tắt", cfg.db_path)
+    log.info("Cấu hình OK — user %s, hiểu câu: %s, lịch Google: %s, dữ liệu: %s",
+             cfg.allowed_user_id, f"Claude ({cfg.claude_model})" if cfg.use_claude
+             else "cơ bản (chưa có khóa Claude)", "bật" if cfg.gcal_id else "tắt", cfg.db_path)
     app = TodoBot(cfg).build()
     app.post_init = _health_server
     log.info("Bot đang chạy…")
