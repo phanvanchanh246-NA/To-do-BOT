@@ -1,7 +1,10 @@
 """Lưu trữ công việc và ý tưởng bằng SQLite. Mọi thời gian lưu dạng UTC ISO-8601."""
+import logging
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
+
+log = logging.getLogger(__name__)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -68,6 +71,43 @@ class Item:
         )
 
 
+def fix_database_url(url: str) -> str:
+    """Sửa lỗi hay gặp: dấu nháy/khoảng trắng, 'postgres://', mật khẩu có ký tự đặc biệt chưa mã hóa."""
+    from urllib.parse import quote, unquote
+    url = url.strip().strip('"').strip("'").strip()
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    scheme, sep, rest = url.partition("://")
+    if not sep or "@" not in rest:
+        return url
+    creds, host = rest.rsplit("@", 1)  # mật khẩu có '@' vẫn tách đúng
+    if ":" in creds:
+        user, pw = creds.split(":", 1)
+        pw = quote(unquote(pw), safe="")
+        creds = f"{user}:{pw}"
+    return f"{scheme}://{creds}@{host}"
+
+
+def check_database_url(url: str) -> str | None:
+    if not url.startswith("postgresql://"):
+        return "DATABASE_URL phải bắt đầu bằng postgresql:// (chép ở Supabase → Connect → Session pooler)"
+    if "YOUR-PASSWORD" in url.upper() or "%5BYOUR" in url.upper():
+        return "DATABASE_URL vẫn còn chữ [YOUR-PASSWORD] — thay bằng mật khẩu database Supabase của bạn"
+    return None
+
+
+def explain_pg_error(e: Exception) -> str:
+    msg = str(e).lower()
+    if "password authentication failed" in msg:
+        return "Sai mật khẩu trong DATABASE_URL (dùng mật khẩu database lúc tạo project Supabase)"
+    if "tenant or user not found" in msg:
+        return "Sai tên user trong DATABASE_URL — chép lại nguyên chuỗi Session pooler từ Supabase"
+    if "network is unreachable" in msg or "could not translate host" in msg or "timeout" in msg:
+        return ("Không tới được máy chủ — hãy dùng chuỗi 'Session pooler' (có pooler.supabase.com), "
+                "không dùng 'Direct connection'")
+    return f"Lỗi kết nối Postgres: {str(e).splitlines()[0][:200]}"
+
+
 class DB:
     """SQLite (mặc định, file trên máy) hoặc Postgres (khi có DATABASE_URL, ví dụ Supabase).
 
@@ -76,9 +116,24 @@ class DB:
 
     def __init__(self, path: str, database_url: str | None = None):
         self._path = path
-        self.database_url = database_url
-        self.is_pg = bool(database_url)
-        self._connect()
+        self.database_url = fix_database_url(database_url) if database_url else None
+        self.is_pg = bool(self.database_url)
+        self.pg_error: str | None = None  # lý do không dùng được Postgres (để báo người dùng)
+        if self.is_pg:
+            problem = check_database_url(self.database_url)
+            try:
+                if problem:
+                    raise ValueError(problem)
+                self._connect()
+            except Exception as e:
+                self.pg_error = problem or explain_pg_error(e)
+                log.error("KHÔNG KẾT NỐI ĐƯỢC DATABASE_URL: %s — tạm lưu vào SQLite (sẽ mất khi khởi động lại)",
+                          self.pg_error)
+                self.is_pg = False
+                self.database_url = None
+                self._connect()
+        else:
+            self._connect()
         schema = SCHEMA
         if self.is_pg:
             schema = schema.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY")

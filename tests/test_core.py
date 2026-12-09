@@ -171,3 +171,14 @@ async def test_lists(svc):
     assert "Chào buổi sáng" in svc.morning_summary()
     assert svc.day_list(1).startswith("📭") or "Việc ngày mai" in svc.day_list(1)
     assert now_local  # tránh cảnh báo biến không dùng
+
+
+def test_fix_database_url():
+    from bot.db import check_database_url, fix_database_url
+    host = "@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres"
+    secret = "ab@c#d/1"  # ký tự đặc biệt chưa mã hóa
+    fixed = fix_database_url(' "postgres://postgres.ref:' + secret + host + '" ')
+    assert fixed == "postgresql://postgres.ref:ab%40c%23d%2F1" + host
+    assert fix_database_url(fixed) == fixed  # đã mã hóa thì giữ nguyên
+    assert check_database_url(fixed) is None
+    assert check_database_url("postgresql://u:[YOUR-" + "PASSWORD]" + host)

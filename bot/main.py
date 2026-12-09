@@ -84,7 +84,10 @@ class TodoBot:
             return
         self.db.set_kv("chat_id", str(update.effective_chat.id))
         await self._reply(update, HELP.format(before=self.cfg.remind_before_min)
-                          + f"\n\n⚙️ Chế độ hiểu câu: <b>{self.parser.mode}</b>")
+                          + f"\n\n⚙️ Chế độ hiểu câu: <b>{self.parser.mode}</b>"
+                          + (f"\n\n⚠️ <b>Chưa kết nối được cơ sở dữ liệu</b>: {html.escape(self.db.pg_error)}\n"
+                             "Bot vẫn chạy nhưng dữ liệu sẽ mất khi khởi động lại."
+                             if self.db.pg_error else ""))
 
     async def cmd_today(self, update: Update, ctx) -> None:
         if self._allowed(update):
