@@ -1,10 +1,13 @@
 """Bot Telegram: nhận tin nhắn, ghi việc/ý tưởng, nhắc việc, tóm tắt buổi sáng."""
+import asyncio
 import html
 import logging
+import os
 from datetime import datetime
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ParseMode
+from telegram.error import InvalidToken
 from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, ContextTypes,
                           MessageHandler, filters)
 
@@ -207,13 +210,39 @@ class TodoBot:
         return app
 
 
+async def _health_server(app: Application) -> None:
+    """Nếu Render tạo dạng Web Service (có biến PORT), mở cổng trả lời 'OK' để Render không báo lỗi."""
+    port = os.environ.get("PORT")
+    if not port:
+        return
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            await reader.read(1024)
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n"
+                         b"Connection: close\r\n\r\nOK")
+            await writer.drain()
+        finally:
+            writer.close()
+
+    app.bot_data["health_server"] = await asyncio.start_server(handle, "0.0.0.0", int(port))
+    log.info("Mở cổng kiểm tra sức khỏe tại %s", port)
+
+
 def main() -> None:
     logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s", level=logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     cfg = load_config()
+    log.info("Cấu hình OK — user %s, model %s, lịch Google: %s, dữ liệu: %s",
+             cfg.allowed_user_id, cfg.claude_model, "bật" if cfg.gcal_id else "tắt", cfg.db_path)
     app = TodoBot(cfg).build()
+    app.post_init = _health_server
     log.info("Bot đang chạy…")
-    app.run_polling(allowed_updates=Update.ALL_TYPES)
+    try:
+        app.run_polling(allowed_updates=Update.ALL_TYPES)
+    except InvalidToken:
+        raise SystemExit("\n=== LỖI: TELEGRAM_BOT_TOKEN không đúng — Telegram từ chối. "
+                         "Lấy lại token từ @BotFather (/mybots → API Token) rồi dán lại. ===")
 
 
 if __name__ == "__main__":
