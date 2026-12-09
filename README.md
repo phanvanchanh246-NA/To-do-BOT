@@ -75,6 +75,12 @@ docker compose logs -f                      # xem log
 5. Google Calendar trên Railway: dán **toàn bộ nội dung** file `service-account.json` vào biến
    `GOOGLE_SERVICE_ACCOUNT_JSON`.
 
+**Cách C: Render (https://render.com, khoảng 7–8 USD/tháng)**
+1. Render → **New → Blueprint** → kết nối GitHub → chọn kho `To-do-BOT`.
+2. Render đọc file `render.yaml` và hỏi các biến bí mật: điền `TELEGRAM_BOT_TOKEN`, `ALLOWED_USER_ID`,
+   `ANTHROPIC_API_KEY`; hai biến Google có thể để trống.
+3. Bấm **Apply** → chờ build xong → mở Telegram gõ `/start`.
+
 **Chạy thử trên máy tính:**
 ```bash
 pip install -r requirements.txt
