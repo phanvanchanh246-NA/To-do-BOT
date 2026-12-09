@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 import anthropic
 
+from .categories import CATEGORIES
 from .schedule import RECURRENCES
 
 log = logging.getLogger(__name__)
@@ -30,7 +31,11 @@ Quy tắc thời gian (dựa trên thời điểm hiện tại được cung c�
   "mỗi tuần/hằng tuần" (+thứ) = weekly, "mỗi tháng/hằng tháng" = monthly; còn lại none.
   Việc lặp mà không nói ngày bắt đầu thì bắt đầu từ lần gần nhất sắp tới.
 
-title: ngắn gọn, giữ nguyên ý người dùng, bỏ phần thời gian, viết hoa chữ đầu.
+title: ngắn gọn, giữ nguyên ý người dùng, bỏ phần thời gian, bỏ thẻ #nhóm và dấu "!", viết hoa chữ đầu.
+category: cong_viec (công việc, khách hàng, họp, báo cáo), ca_nhan (việc riêng, mua sắm, nhà cửa),
+  suc_khoe (tập luyện, thuốc, khám), hoc_tap (học, đọc sách, thi), tai_chinh (tiền, hóa đơn, ngân hàng),
+  gia_dinh (bố mẹ, vợ chồng, con cái), khac (không rõ). Có thẻ #congviec/#suckhoe… thì theo thẻ.
+priority: high nếu có "!", "gấp", "khẩn", "quan trọng", "ưu tiên"; còn lại normal.
 Nếu tin nhắn không phải việc hay ý tưởng (chào hỏi, câu hỏi...), trả về items rỗng và
 viết reply ngắn, thân thiện bằng tiếng Việt gợi ý cách dùng. Ngược lại reply để rỗng."""
 
@@ -47,8 +52,10 @@ SCHEMA = {
                     "date": {"type": "string", "description": "YYYY-MM-DD hoặc rỗng"},
                     "time": {"type": "string", "description": "HH:MM hoặc rỗng"},
                     "recurrence": {"type": "string", "enum": list(RECURRENCES)},
+                    "category": {"type": "string", "enum": list(CATEGORIES)},
+                    "priority": {"type": "string", "enum": ["high", "normal"]},
                 },
-                "required": ["kind", "title", "date", "time", "recurrence"],
+                "required": ["kind", "title", "date", "time", "recurrence", "category", "priority"],
                 "additionalProperties": False,
             },
         },
@@ -66,6 +73,8 @@ class ParsedItem:
     due_local: datetime | None  # có tzinfo
     all_day: bool
     recurrence: str
+    category: str | None = None   # None = để bot tự đoán
+    priority: str = "normal"
 
 
 @dataclass
@@ -103,7 +112,10 @@ def convert(data: dict, tz: ZoneInfo) -> ParseResult:
                 all_day = True
         if kind == "idea" or due is None:
             recurrence = "none"  # lặp lại cần có ngày bắt đầu
-        items.append(ParsedItem(kind, title, due, all_day, recurrence))
+        cat = raw.get("category")
+        items.append(ParsedItem(kind, title, due, all_day, recurrence,
+                                cat if cat in CATEGORIES else None,
+                                "high" if raw.get("priority") == "high" else "normal"))
     return ParseResult(items, data.get("reply", "").strip())
 
 

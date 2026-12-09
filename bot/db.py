@@ -28,6 +28,14 @@ CREATE INDEX IF NOT EXISTS idx_items_status_due ON items (status, due_at);
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
+# Cột thêm sau (bản cũ chưa có) — tự thêm khi khởi động, dữ liệu cũ giữ nguyên
+MIGRATIONS = [
+    ("category", "TEXT NOT NULL DEFAULT 'khac'"),
+    ("priority", "TEXT NOT NULL DEFAULT 'normal'"),
+    ("original_due_at", "TEXT"),        # giờ hẹn ban đầu (trước khi hoãn) — để đo đúng hạn/trễ
+    ("snooze_count", "INTEGER NOT NULL DEFAULT 0"),
+]
+
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
@@ -58,6 +66,15 @@ class Item:
     gcal_event_id: str | None
     created_at: datetime
     done_at: datetime | None
+    category: str = "khac"
+    priority: str = "normal"
+    original_due_at: datetime | None = None
+    snooze_count: int = 0
+
+    @property
+    def target_due(self) -> datetime | None:
+        """Hạn gốc dùng để đánh giá (giờ hẹn đầu tiên, không tính các lần hoãn)."""
+        return self.original_due_at or self.due_at
 
     @classmethod
     def from_row(cls, r: sqlite3.Row) -> "Item":
@@ -68,6 +85,8 @@ class Item:
             nag_count=r["nag_count"], last_nag_at=_parse(r["last_nag_at"]),
             spawned_next=bool(r["spawned_next"]), gcal_event_id=r["gcal_event_id"],
             created_at=_parse(r["created_at"]), done_at=_parse(r["done_at"]),
+            category=r["category"], priority=r["priority"],
+            original_due_at=_parse(r["original_due_at"]), snooze_count=r["snooze_count"],
         )
 
 
@@ -138,6 +157,19 @@ class DB:
         if self.is_pg:
             schema = schema.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY")
         self.conn.execute(schema) if self.is_pg else self.conn.executescript(schema)
+        self._migrate()
+
+    def _migrate(self) -> None:
+        if self.is_pg:
+            for col, ddl in MIGRATIONS:
+                self.conn.execute(f"ALTER TABLE items ADD COLUMN IF NOT EXISTS {col} {ddl}")
+        else:
+            have = {r["name"] for r in self.conn.execute("PRAGMA table_info(items)")}
+            for col, ddl in MIGRATIONS:
+                if col not in have:
+                    self.conn.execute(f"ALTER TABLE items ADD COLUMN {col} {ddl}")
+        # Bản cũ: hạn gốc = hạn hiện tại
+        self._run("UPDATE items SET original_due_at = due_at WHERE original_due_at IS NULL AND due_at IS NOT NULL")
 
     def _connect(self) -> None:
         if self.is_pg:
@@ -177,11 +209,13 @@ class DB:
 
     # ---- items ----
     def add(self, kind: str, title: str, due_at: datetime | None = None,
-            all_day: bool = False, recurrence: str = "none") -> Item:
+            all_day: bool = False, recurrence: str = "none",
+            category: str = "khac", priority: str = "normal") -> Item:
         row = self._run(
-            "INSERT INTO items (kind, title, due_at, all_day, recurrence, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
-            (kind, title, _iso(due_at), int(all_day), recurrence, _iso(utcnow()))).fetchone()
+            "INSERT INTO items (kind, title, due_at, all_day, recurrence, created_at, category, priority, "
+            "original_due_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            (kind, title, _iso(due_at), int(all_day), recurrence, _iso(utcnow()), category, priority,
+             _iso(due_at))).fetchone()
         return self.get(row["id"])
 
     def get(self, item_id: int) -> Item | None:
@@ -224,4 +258,11 @@ class DB:
     def ideas(self) -> list[Item]:
         rows = self._run(
             "SELECT * FROM items WHERE kind = 'idea' AND status = 'pending' ORDER BY id DESC").fetchall()
+        return [Item.from_row(r) for r in rows]
+
+    def tasks_for_stats(self, start: datetime, end: datetime) -> list[Item]:
+        """Mọi việc (kể cả đã hủy) có hạn gốc trong [start, end) — dùng để tính hiệu suất."""
+        rows = self._run(
+            "SELECT * FROM items WHERE kind = 'task' AND original_due_at >= ? AND original_due_at < ? "
+            "ORDER BY original_due_at", (_iso(start), _iso(end))).fetchall()
         return [Item.from_row(r) for r in rows]

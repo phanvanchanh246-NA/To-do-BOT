@@ -38,3 +38,7 @@ services:
         value: "3"
       - key: DAILY_SUMMARY_TIME
         value: "07:00"
+      - key: DAILY_REPORT_TIME
+        value: "21:00"
+      - key: WEEKLY_REPORT_TIME
+        value: "20:00"

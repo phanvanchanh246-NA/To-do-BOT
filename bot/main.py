@@ -16,6 +16,7 @@ from .db import DB, Item
 from .gcal import GoogleCalendar
 from .parser import MessageParser, ParseError
 from .service import TodoService
+from .reports import daily_report, weekly_message, weekly_report
 from .web import Auth, Dashboard
 
 log = logging.getLogger("todo-bot")
@@ -37,7 +38,11 @@ Bot nhắc trước {before} phút, đúng giờ, và nhắc lại nếu chưa b
 /tomorrow — việc ngày mai
 /week — 7 ngày tới + quá hạn
 /ideas — danh sách ý tưởng
-/web — mở checklist trên trình duyệt
+/web — mở dashboard trên trình duyệt
+/report — báo cáo hôm nay + đánh giá tuần
+
+Gắn <b>!</b> hoặc “gấp” để đánh dấu ưu tiên ★; <b>#congviec #suckhoe #hoctap #taichinh #giadinh #canhan</b> để chọn nhóm.
+Bot gửi tổng kết lúc 21h mỗi ngày và đánh giá tuần tối Chủ nhật.
 /x&lt;số&gt; — mở một mục (vd /x12)"""
 
 
@@ -55,6 +60,17 @@ def item_keyboard(item: Item) -> InlineKeyboardMarkup | None:
     return InlineKeyboardMarkup(rows)
 
 
+def report_keyboard(items: list[Item]) -> InlineKeyboardMarkup | None:
+    """Nút cho báo cáo cuối ngày: mỗi việc còn lại [✅ tên] [→ Mai], cuối cùng [Dời tất cả sang mai]."""
+    if not items:
+        return None
+    rows = [[InlineKeyboardButton(f"✅ {i.title[:28]}", callback_data=f"rdone:{i.id}"),
+             InlineKeyboardButton("→ Mai", callback_data=f"rtmr:{i.id}")] for i in items[:8]]
+    if len(items) > 1:
+        rows.append([InlineKeyboardButton("➡️ Dời tất cả sang mai", callback_data="rtmrall:0")])
+    return InlineKeyboardMarkup(rows)
+
+
 class TodoBot:
     def __init__(self, cfg: Config):
         self.cfg = cfg
@@ -64,7 +80,7 @@ class TodoBot:
                                cfg.nag_interval_min, cfg.nag_max_times)
         self.parser = MessageParser(cfg.claude_model, cfg.tz, cfg.use_claude)
         self.auth = Auth(cfg.telegram_token, cfg.dashboard_password)
-        self.dashboard = Dashboard(self.svc, self.parser, self.auth, self.db.pg_error)
+        self.dashboard = Dashboard(self.svc, self.parser, self.auth, self.db.pg_error, weekly=self.make_weekly)
 
     # ---------- tiện ích ----------
     def _allowed(self, update: Update) -> bool:
@@ -172,6 +188,9 @@ class TodoBot:
             return
         parts = q.data.split(":")
         action, item_id = parts[0], int(parts[1])
+        if action in ("rdone", "rtmr", "rtmrall"):
+            await self._report_button(q, action, item_id)
+            return
         if action == "done":
             item = await self.svc.mark_done(item_id)
             note = "✅ Xong! Giỏi lắm 👏"
@@ -194,6 +213,49 @@ class TodoBot:
         old = q.message.text_html or ""
         await q.edit_message_text(f"{old}\n\n<i>{note}</i>", parse_mode=ParseMode.HTML,
                                   reply_markup=item_keyboard(item))
+
+    async def _report_button(self, q, action: str, item_id: int) -> None:
+        if action == "rdone":
+            ok = await self.svc.mark_done(item_id)
+            note = "✅ Đã xong" if ok else "Đã xử lý rồi"
+        elif action == "rtmr":
+            ok = await self.svc.move_to_tomorrow(item_id)
+            note = "➡️ Đã dời sang mai" if ok else "Đã xử lý rồi"
+        else:
+            _, left = daily_report(self.db, self.cfg.tz)
+            for it in left:
+                await self.svc.move_to_tomorrow(it.id)
+            note = f"➡️ Đã dời {len(left)} việc sang mai"
+        await q.answer(note)
+        text, left = daily_report(self.db, self.cfg.tz)
+        await q.edit_message_text(text, parse_mode=ParseMode.HTML, reply_markup=report_keyboard(left))
+
+    async def cmd_report(self, update: Update, ctx) -> None:
+        """/report — gửi ngay báo cáo hôm nay + đánh giá tuần."""
+        if not self._allowed(update):
+            return
+        text, left = daily_report(self.db, self.cfg.tz)
+        await self._reply(update, text, report_keyboard(left))
+        await update.effective_chat.send_action("typing")
+        rep = await self.make_weekly()
+        await self._reply(update, weekly_message(rep))
+
+    async def make_weekly(self) -> dict:
+        return await weekly_report(self.db, self.cfg.tz, self.parser.client, self.cfg.claude_model)
+
+    async def job_daily_report(self, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        if self.chat_id is None:
+            return
+        text, left = daily_report(self.db, self.cfg.tz)
+        await ctx.bot.send_message(self.chat_id, text, parse_mode=ParseMode.HTML,
+                                   reply_markup=report_keyboard(left))
+
+    async def job_weekly_report(self, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        if self.chat_id is None:
+            return
+        rep = await self.make_weekly()
+        await ctx.bot.send_message(self.chat_id, weekly_message(rep) + "\n\n🌐 Xem chi tiết: /web",
+                                   parse_mode=ParseMode.HTML)
 
     # ---------- việc định kỳ ----------
     async def job_tick(self, ctx: ContextTypes.DEFAULT_TYPE) -> None:
@@ -231,12 +293,16 @@ class TodoBot:
         app.add_handler(CommandHandler("week", self.cmd_week))
         app.add_handler(CommandHandler("ideas", self.cmd_ideas))
         app.add_handler(CommandHandler("web", self.cmd_web))
+        app.add_handler(CommandHandler("report", self.cmd_report))
         app.add_handler(MessageHandler(filters.Regex(r"^/x(\d+)(@\w+)?$"), self.cmd_open))
         app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.on_text))
         app.add_handler(CallbackQueryHandler(self.on_button))
         app.add_error_handler(self.on_error)
         app.job_queue.run_repeating(self.job_tick, interval=30, first=5)
         app.job_queue.run_daily(self.job_morning, time=self.cfg.daily_summary_time)
+        app.job_queue.run_daily(self.job_daily_report, time=self.cfg.daily_report_time)
+        # python-telegram-bot: 0 = Chủ nhật … 6 = Thứ Bảy
+        app.job_queue.run_daily(self.job_weekly_report, time=self.cfg.weekly_report_time, days=(0,))
         if self.cfg.keepalive_url:
             app.job_queue.run_repeating(self.job_keepalive, interval=600, first=60)
         return app

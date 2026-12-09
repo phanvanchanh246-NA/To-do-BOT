@@ -40,6 +40,8 @@ class Config:
     keepalive_url: str | None = None
     public_url: str | None = None
     dashboard_password: str | None = None
+    daily_report_time: time = time(21, 0)
+    weekly_report_time: time = time(20, 0)
 
 
 ALIASES = {
@@ -114,6 +116,15 @@ def load_config() -> Config:
         os.environ["ANTHROPIC_API_KEY"] = key  # SDK đọc lại bản đã làm sạch
     elif key:
         log.warning("ANTHROPIC_API_KEY sai dạng (phải bắt đầu bằng sk-ant-) — bỏ qua, dùng chế độ cơ bản")
+    def _hhmm(key: str, default: str) -> time:
+        v = _env(key, default) or default
+        try:
+            h, m = (int(x) for x in v.replace("h", ":").split(":"))
+            return time(h, m, tzinfo=tz)
+        except ValueError:
+            errors.append(f"{key} phải dạng HH:MM, đang là: {v!r}")
+            return time(0, 0, tzinfo=tz)
+
     summary = _env("DAILY_SUMMARY_TIME", "07:00")
     try:
         hh, mm = (int(x) for x in summary.split(":"))
@@ -134,6 +145,8 @@ def load_config() -> Config:
         else:
             errors.append(f"{k} phải là số, đang là: {v!r}")
             nums[k] = int(d)
+    report_time = _hhmm("DAILY_REPORT_TIME", "21:00")
+    weekly_time = _hhmm("WEEKLY_REPORT_TIME", "20:00")
     if errors:
         raise SystemExit("\n".join(["", "=== LỖI CẤU HÌNH — sửa trong tab Environment rồi Save ==="]
                                     + [f"  ✗ {e}" for e in errors]))
@@ -150,6 +163,8 @@ def load_config() -> Config:
         nag_interval_min=nums["NAG_INTERVAL_MINUTES"],
         nag_max_times=nums["NAG_MAX_TIMES"],
         daily_summary_time=summary_time.replace(tzinfo=tz),
+        daily_report_time=report_time,
+        weekly_report_time=weekly_time,
         db_path=db_path,
         gcal_id=_env("GOOGLE_CALENDAR_ID") or None,
         gcal_sa_file=_env("GOOGLE_SERVICE_ACCOUNT_FILE") or None,

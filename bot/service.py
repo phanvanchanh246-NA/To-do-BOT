@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, time
 from zoneinfo import ZoneInfo
 
 from .db import DB, Item, utcnow
+from .categories import CATEGORIES, classify, extract_tags
 from .gcal import GoogleCalendar
 from .parser import ParsedItem
 from .schedule import next_occurrence, reminder_due
@@ -54,7 +55,12 @@ class TodoService:
 
     # ---------- thêm ----------
     async def add_parsed(self, p: ParsedItem) -> Item:
-        item = self.db.add(p.kind, p.title, p.due_local, p.all_day, p.recurrence)
+        title, tag_cat, prio = extract_tags(p.title)
+        title = title or p.title
+        title = title[:1].upper() + title[1:]
+        category = tag_cat or p.category or classify(title)
+        priority = "high" if "high" in (prio, p.priority) else "normal"
+        item = self.db.add(p.kind, title, p.due_local, p.all_day, p.recurrence, category, priority)
         # Đã quá giờ nhắc trước thì coi như đã nhắc trước, tránh nhắc 2 lần liền nhau
         if item.due_at and utcnow() >= item.due_at - timedelta(minutes=self.before_min):
             self.db.update(item.id, pre_reminded=True)
@@ -74,7 +80,8 @@ class TodoService:
         while nxt_due <= now:  # bot tắt lâu: nhảy tới lần sắp tới
             nxt_due = next_occurrence(nxt_due, item.recurrence, self.tz)
         self.db.update(item.id, spawned_next=True)
-        nxt = self.db.add("task", item.title, nxt_due, item.all_day, item.recurrence)
+        nxt = self.db.add("task", item.title, nxt_due, item.all_day, item.recurrence,
+                          item.category, item.priority)
         self.db.update(nxt.id, gcal_event_id=item.gcal_event_id)
         return self.db.get(nxt.id)
 
@@ -94,8 +101,36 @@ class TodoService:
         await self._ensure_next(item)  # lần lặp kế tiếp vẫn theo lịch gốc
         new_due = max(item.due_at, utcnow()) + timedelta(minutes=minutes)
         self.db.update(item_id, due_at=new_due, all_day=False, pre_reminded=True,
-                       due_reminded=False, nag_count=0, last_nag_at=None)
+                       due_reminded=False, nag_count=0, last_nag_at=None,
+                       snooze_count=item.snooze_count + 1)
         await self.gcal.move(item, new_due)
+        return self.db.get(item_id)
+
+    async def move_to_tomorrow(self, item_id: int) -> Item | None:
+        """Dời việc chưa xong sang ngày mai, giữ nguyên giờ (tính là 1 lần hoãn)."""
+        item = self.db.get(item_id)
+        if not item or item.status != "pending" or item.due_at is None:
+            return None
+        await self._ensure_next(item)
+        local = item.due_at.astimezone(self.tz)
+        tomorrow = datetime.now(self.tz).date() + timedelta(days=1)
+        new_due = datetime.combine(tomorrow, local.time().replace(second=0, microsecond=0), tzinfo=self.tz)
+        self.db.update(item_id, due_at=new_due, pre_reminded=False, due_reminded=False, nag_count=0,
+                       last_nag_at=None, snooze_count=item.snooze_count + 1)
+        await self.gcal.move(item, new_due)
+        return self.db.get(item_id)
+
+    def set_category(self, item_id: int, category: str) -> Item | None:
+        if category not in CATEGORIES or not self.db.get(item_id):
+            return None
+        self.db.update(item_id, category=category)
+        return self.db.get(item_id)
+
+    def toggle_priority(self, item_id: int) -> Item | None:
+        item = self.db.get(item_id)
+        if not item:
+            return None
+        self.db.update(item_id, priority="normal" if item.priority == "high" else "high")
         return self.db.get(item_id)
 
     async def cancel(self, item_id: int) -> Item | None:

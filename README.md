@@ -11,14 +11,21 @@ Nhắn tin tự nhiên cho bot → bot ghi thành **việc cần làm** hoặc *
 | `tập thể dục 6h sáng mỗi ngày` | Việc lặp lại hằng ngày |
 | `thứ 7 đi siêu thị` | Việc cả ngày (chỉ có trong tóm tắt sáng) |
 | `ý tưởng: làm video review` | Lưu vào danh sách ý tưởng |
+| `mai 9h nộp báo cáo ! #congviec` | `!` (hoặc "gấp", "quan trọng") = ưu tiên cao ★; `#congviec` chọn nhóm |
 | Nhiều dòng | Mỗi dòng thành một mục |
+
+Nhóm việc: 💼 Công việc · 🙂 Cá nhân · 💪 Sức khỏe · 📚 Học tập · 💰 Tài chính · 🏠 Gia đình · 📌 Khác.
+Không ghi `#nhóm` thì bot tự đoán; đổi lại được trên trang web.
 
 - **Nhắc việc:** trước 15 phút → đúng giờ → nhắc lại mỗi 30 phút (tối đa 3 lần) nếu chưa bấm ✅.
 - **Nút bấm** trên mỗi lời nhắc: ✅ Xong · ⏰ +15' · ⏰ +1h · 🗑 Hủy · ⛔ Dừng lặp.
 - **7:00 sáng** bot gửi danh sách việc hôm nay và việc quá hạn.
-- **Lệnh:** `/today`, `/tomorrow`, `/week`, `/ideas`, `/x12` (mở mục số 12), `/web`.
-- **Trang web** (`https://<tên>.onrender.com`): xem việc quá hạn / hôm nay / 7 ngày / ý tưởng, thêm việc,
-  bấm Xong / Hoãn / Hủy. Đăng nhập: gõ `/web` trong Telegram để nhận link (hiệu lực 15 phút, giữ đăng nhập 30 ngày),
+- **21:00 tối** báo cáo cuối ngày: xong bao nhiêu, đúng hạn bao nhiêu, việc còn lại kèm nút ✅ / → Mai.
+- **Chủ nhật 20:00** đánh giá tuần (có khóa Claude thì AI viết nhận xét, không có thì bot tự tổng hợp).
+- **Lệnh:** `/today`, `/tomorrow`, `/week`, `/ideas`, `/report` (báo cáo hôm nay), `/x12` (mở mục số 12), `/web`.
+- **Trang web / Dashboard** (`https://<tên>.onrender.com`): tỉ lệ hoàn thành, tỉ lệ đúng hạn (so với kỳ trước),
+  biểu đồ theo ngày, theo nhóm, theo buổi; gợi ý thông minh; danh sách "Nên làm trước"; đánh giá tuần;
+  danh sách việc với ★ ưu tiên, đổi nhóm, Xong / +1h / → Mai / Hủy. Xem 7 hoặc 30 ngày. Đăng nhập: gõ `/web` trong Telegram để nhận link (hiệu lực 15 phút, giữ đăng nhập 30 ngày),
   hoặc đặt biến `DASHBOARD_PASSWORD` để đăng nhập bằng mật khẩu.
 
 Mọi thông số (phút nhắc trước, giờ tóm tắt...) chỉnh trong file `.env`.
@@ -133,7 +140,10 @@ bot/
   rules.py     Hiểu câu bằng quy tắc (khi chưa có khóa Claude)
   schedule.py  Tính lần lặp kế tiếp, quyết định khi nào nhắc
   gcal.py      Đồng bộ Google Calendar
-  web.py       Giao diện web checklist
+  web.py       Dashboard web: chỉ số, biểu đồ, gợi ý, danh sách việc
+  stats.py     Tính tỉ lệ hoàn thành, đúng hạn, nhận xét tự động
+  reports.py   Báo cáo cuối ngày và đánh giá tuần (AI hoặc tự tổng hợp)
+  categories.py Nhóm việc, #tag và mức ưu tiên
   db.py        SQLite
 tests/         pytest (chạy: pip install -r requirements-dev.txt && pytest)
 ```

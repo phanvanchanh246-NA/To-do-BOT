@@ -54,7 +54,7 @@ ACCENTED = {"sang": "sáng", "trua": "trưa", "chieu": "chiều", "toi": "tối"
 HONORIFICS = {"chi", "anh", "em", "co", "ba", "ong", "ban", "be", "cau", "di", "chu", "bac", "thay", "con"}
 PART_HOUR = {"sang": 8, "trua": 12, "chieu": 15, "toi": 20, "dem": 22}
 FILLER_START_RE = re.compile(r"^(?:[\s,\-:]|(?:vao luc|luc|vao)(?![\w]))+")
-FILLER_END_RE = re.compile(r"(?:[\s,\-:.!]|(?<![\w])(?:vao luc|luc|vao))+$")
+FILLER_END_RE = re.compile(r"(?:[\s,\-:.]|(?<![\w])(?:vao luc|luc|vao))+$")
 
 
 def _accent_ok(original: str, m: re.Match, group: int) -> bool:
