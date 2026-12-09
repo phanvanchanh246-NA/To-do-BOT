@@ -38,9 +38,56 @@ class Config:
     use_claude: bool = False
 
 
+ALIASES = {
+    "TELEGRAM_BOT_TOKEN": ("TELEGRAM_TOKEN", "BOT_TOKEN", "TOKEN", "TELEGRAM_BOT_API_TOKEN"),
+    "ALLOWED_USER_ID": ("USER_ID", "TELEGRAM_USER_ID", "ALLOWED_USER", "ALLOWED_ID", "ALLOW_USER_ID"),
+    "ANTHROPIC_API_KEY": ("CLAUDE_API_KEY", "ANTHROPIC_KEY"),
+}
+
+
+def _norm_key(k: str) -> str:
+    """'  telegram bot token ' → 'TELEGRAM_BOT_TOKEN' (tên biến gõ lệch vẫn nhận)."""
+    k = k.strip().strip('"').strip("'").strip()
+    return "".join(c if c.isalnum() else "_" for c in k).upper().strip("_")
+
+
 def _env(key: str, default: str = "") -> str:
-    """Đọc biến, bỏ khoảng trắng và dấu nháy thừa (lỗi hay gặp khi dán vào Render)."""
-    return os.environ.get(key, default).strip().strip('"').strip("'").strip()
+    """Đọc biến một cách dễ dãi: chấp nhận tên gõ lệch/tên khác thường dùng,
+    bỏ khoảng trắng, dấu nháy, và cả tiền tố 'TÊN=' nếu lỡ dán vào ô giá trị."""
+    wanted = {key, *ALIASES.get(key, ())}
+    value = os.environ.get(key)
+    if value is None or not value.strip():
+        for k, v in os.environ.items():
+            if _norm_key(k) in wanted and v.strip():
+                value = v
+                break
+    if value is None:
+        return default
+    value = value.strip().strip('"').strip("'").strip()
+    for name in wanted:
+        if _norm_key(value.split("=", 1)[0]) == name and "=" in value:
+            value = value.split("=", 1)[1].strip().strip('"').strip("'").strip()
+    return value
+
+
+def _diagnose_missing() -> list[str]:
+    """Liệt kê TÊN các biến bot nhìn thấy (không in giá trị) để biết vì sao bị thiếu."""
+    system = {"PATH", "HOME", "HOSTNAME", "PWD", "LANG", "TERM", "SHLVL", "PYTHONUNBUFFERED", "TZ",
+              "GPG_KEY", "PYTHON_VERSION", "PYTHON_SHA256", "PYTHON_PIP_VERSION", "_", "OLDPWD"}
+    names = sorted(k for k in os.environ if k not in system and not k.startswith("RENDER"))
+    lines = [f"Dịch vụ Render đang chạy: {os.environ.get('RENDER_SERVICE_NAME', '(không phải Render)')}",
+             "Các biến bot nhìn thấy (chỉ tên): " + (", ".join(repr(n) for n in names) or "(không có biến nào!)")]
+    import difflib
+    for want in ("TELEGRAM_BOT_TOKEN", "ALLOWED_USER_ID"):
+        if _env(want):
+            continue
+        close = difflib.get_close_matches(_norm_key(want), [_norm_key(n) for n in names], n=1, cutoff=0.7)
+        if close:
+            orig = next(n for n in names if _norm_key(n) == close[0])
+            lines.append(f"→ Có phải bạn gõ nhầm {orig!r}? Tên đúng là {want}")
+    lines.append("→ Nếu không thấy tên biến của bạn ở trên: biến chưa gắn vào dịch vụ này. Kiểm tra đúng dịch vụ, "
+                 "bấm Save Changes rồi Manual Deploy; nếu dùng Environment Group thì phải Link group vào dịch vụ.")
+    return lines
 
 
 def load_config() -> Config:
@@ -49,6 +96,7 @@ def load_config() -> Config:
     missing = [k for k in ("TELEGRAM_BOT_TOKEN", "ALLOWED_USER_ID") if not _env(k)]
     if missing:
         errors.append(f"Thiếu biến môi trường: {', '.join(missing)}")
+        errors.extend(_diagnose_missing())
     token = _env("TELEGRAM_BOT_TOKEN")
     if token and (":" not in token or " " in token):
         errors.append("TELEGRAM_BOT_TOKEN sai dạng (phải giống 123456789:ABCdef..., lấy từ @BotFather)")
