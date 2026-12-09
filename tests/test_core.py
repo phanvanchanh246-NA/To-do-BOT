@@ -1,3 +1,4 @@
+import os
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -35,9 +36,21 @@ class FakeCal(GoogleCalendar):
         self.calls.append(("delete", item.id, whole_series))
 
 
-@pytest.fixture
-def svc(tmp_path):
-    return TodoService(DB(str(tmp_path / "t.db")), FakeCal(), TZ, 15, 30, 3)
+PG_URL = os.environ.get("TEST_DATABASE_URL")
+BACKENDS = ["sqlite"] + (["postgres"] if PG_URL else [])
+
+
+@pytest.fixture(params=BACKENDS)
+def svc(request, tmp_path):
+    """Chạy mọi test trên SQLite; và trên Postgres nếu đặt TEST_DATABASE_URL."""
+    if request.param == "postgres":
+        import psycopg
+        with psycopg.connect(PG_URL, autocommit=True) as c:
+            c.execute("DROP TABLE IF EXISTS items, kv")
+        db = DB(str(tmp_path / "unused.db"), PG_URL)
+    else:
+        db = DB(str(tmp_path / "t.db"))
+    return TodoService(db, FakeCal(), TZ, 15, 30, 3)
 
 
 # ---------- schedule ----------

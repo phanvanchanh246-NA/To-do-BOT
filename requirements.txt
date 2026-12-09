@@ -3,3 +3,4 @@ python-telegram-bot[job-queue]==22.8
 google-api-python-client>=2.200
 google-auth>=2.60
 tzdata
+psycopg[binary]>=3.2,<4

@@ -80,11 +80,34 @@ docker compose logs -f                      # xem log
 5. Google Calendar trên Railway: dán **toàn bộ nội dung** file `service-account.json` vào biến
    `GOOGLE_SERVICE_ACCOUNT_JSON`.
 
-**Cách C: Render (https://render.com, khoảng 7–8 USD/tháng)**
-1. Render → **New → Blueprint** → kết nối GitHub → chọn kho `To-do-BOT`.
-2. Render đọc file `render.yaml` và hỏi các biến bí mật: **bắt buộc** điền `TELEGRAM_BOT_TOKEN`, `ALLOWED_USER_ID`;
-   `ANTHROPIC_API_KEY` và hai biến Google có thể để trống.
-3. Bấm **Apply** → chờ build xong → mở Telegram gõ `/start`.
+**Cách C: Render bản MIỄN PHÍ + Supabase để lưu dữ liệu**
+
+Render Free có 2 hạn chế, bot đã xử lý sẵn:
+- *Ngủ sau 15 phút không ai truy cập* → bot tự gọi vào trang của mình mỗi 10 phút
+  (nên thêm UptimeRobot ở bước C3 cho chắc).
+- *Ổ đĩa bị xóa khi khởi động lại* → lưu dữ liệu ở **Supabase** (Postgres miễn phí) qua biến `DATABASE_URL`.
+
+*C1. Tạo cơ sở dữ liệu Supabase (5 phút)*
+1. Vào https://supabase.com → **Start your project** → đăng nhập bằng GitHub.
+2. **New project** → tên `todo-bot` → đặt mật khẩu cơ sở dữ liệu **chỉ gồm chữ và số**
+   (ký tự đặc biệt như `@ # /` làm hỏng chuỗi kết nối) → **Region**: *Southeast Asia (Singapore)* → **Create**.
+3. Chờ khoảng 2 phút → bấm **Connect** ở đầu trang → mục **Session pooler** → chép chuỗi kết nối
+   (bắt đầu bằng `postgresql://postgres.` và có `pooler.supabase.com:5432`).
+4. Trong chuỗi đó, thay chỗ `[YOUR-PASSWORD]` bằng mật khẩu ở bước 2 (bỏ cả dấu ngoặc vuông).
+
+*C2. Tạo bot trên Render*
+1. https://render.com → **New + → Web Service** → chọn kho `To-do-BOT` → **Instance Type: Free**.
+   (Hoặc **New + → Blueprint** để Render đọc file `render.yaml` và tự điền.)
+2. Tab **Environment** thêm: `TELEGRAM_BOT_TOKEN`, `ALLOWED_USER_ID`, `DATABASE_URL` (chuỗi ở C1).
+   `ANTHROPIC_API_KEY` và biến Google có thể để trống.
+3. **Save, rebuild, and deploy**. Trong **Logs** phải thấy `dữ liệu: Postgres (DATABASE_URL)`.
+   Mở `https://<tên>.onrender.com` thấy chữ **OK** là bot đang chạy.
+
+*C3. Giữ bot luôn thức bằng UptimeRobot (khuyên làm)*
+1. https://uptimerobot.com → đăng ký miễn phí → **New monitor**.
+2. Loại **HTTP(s)**, URL `https://<tên>.onrender.com`, chu kỳ **5 minutes** → **Create**.
+
+*Muốn trả phí thay vì Supabase:* Render gói Starter (khoảng 7 USD/tháng) + tab **Disks** gắn ổ vào `/data`.
 
 **Chạy thử trên máy tính:**
 ```bash

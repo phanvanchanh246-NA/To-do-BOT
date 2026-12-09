@@ -69,34 +69,68 @@ class Item:
 
 
 class DB:
-    def __init__(self, path: str):
-        self.conn = sqlite3.connect(path, check_same_thread=False)
-        self.conn.row_factory = sqlite3.Row
-        self.conn.executescript(SCHEMA)
-        self.conn.commit()
+    """SQLite (mặc định, file trên máy) hoặc Postgres (khi có DATABASE_URL, ví dụ Supabase).
+
+    Postgres dùng cho Render bản Free: ổ đĩa ở đó bị xóa mỗi lần khởi động lại.
+    """
+
+    def __init__(self, path: str, database_url: str | None = None):
+        self._path = path
+        self.database_url = database_url
+        self.is_pg = bool(database_url)
+        self._connect()
+        schema = SCHEMA
+        if self.is_pg:
+            schema = schema.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY")
+        self.conn.execute(schema) if self.is_pg else self.conn.executescript(schema)
+
+    def _connect(self) -> None:
+        if self.is_pg:
+            import psycopg
+            from psycopg.rows import dict_row
+            self.conn = psycopg.connect(self.database_url, autocommit=True, row_factory=dict_row,
+                                        connect_timeout=15, prepare_threshold=None)
+        else:
+            self.conn = sqlite3.connect(self._path, check_same_thread=False,
+                                        isolation_level=None)  # autocommit
+            self.conn.row_factory = sqlite3.Row
+
+    def _run(self, sql: str, params: tuple = ()):
+        """Chạy câu lệnh; Postgres mất kết nối (pooler đóng kết nối rảnh) thì nối lại và thử lại."""
+        if not self.is_pg:
+            return self.conn.execute(sql, params)
+        import psycopg
+        sql = sql.replace("?", "%s")
+        try:
+            return self.conn.execute(sql, params)
+        except (psycopg.OperationalError, psycopg.InterfaceError):
+            try:
+                self.conn.close()
+            except Exception:
+                pass
+            self._connect()
+            return self.conn.execute(sql, params)
 
     # ---- kv ----
     def get_kv(self, key: str) -> str | None:
-        row = self.conn.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
+        row = self._run("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
         return row["value"] if row else None
 
     def set_kv(self, key: str, value: str) -> None:
-        self.conn.execute("INSERT INTO kv (key, value) VALUES (?, ?) "
+        self._run("INSERT INTO kv (key, value) VALUES (?, ?) "
                           "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
-        self.conn.commit()
 
     # ---- items ----
     def add(self, kind: str, title: str, due_at: datetime | None = None,
             all_day: bool = False, recurrence: str = "none") -> Item:
-        cur = self.conn.execute(
+        row = self._run(
             "INSERT INTO items (kind, title, due_at, all_day, recurrence, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (kind, title, _iso(due_at), int(all_day), recurrence, _iso(utcnow())))
-        self.conn.commit()
-        return self.get(cur.lastrowid)
+            "VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+            (kind, title, _iso(due_at), int(all_day), recurrence, _iso(utcnow()))).fetchone()
+        return self.get(row["id"])
 
     def get(self, item_id: int) -> Item | None:
-        row = self.conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+        row = self._run("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
         return Item.from_row(row) if row else None
 
     def update(self, item_id: int, **fields) -> None:
@@ -105,35 +139,34 @@ class DB:
         conv = {k: (_iso(v) if isinstance(v, datetime) else int(v) if isinstance(v, bool) else v)
                 for k, v in fields.items()}
         cols = ", ".join(f"{k} = ?" for k in conv)
-        self.conn.execute(f"UPDATE items SET {cols} WHERE id = ?", (*conv.values(), item_id))
-        self.conn.commit()
+        self._run(f"UPDATE items SET {cols} WHERE id = ?", (*conv.values(), item_id))
 
     def pending_tasks_with_due(self) -> list[Item]:
-        rows = self.conn.execute(
+        rows = self._run(
             "SELECT * FROM items WHERE kind = 'task' AND status = 'pending' AND due_at IS NOT NULL "
             "ORDER BY due_at").fetchall()
         return [Item.from_row(r) for r in rows]
 
     def tasks_between(self, start: datetime, end: datetime, include_done: bool = True) -> list[Item]:
         status = "status IN ('pending', 'done')" if include_done else "status = 'pending'"
-        rows = self.conn.execute(
+        rows = self._run(
             f"SELECT * FROM items WHERE kind = 'task' AND {status} AND due_at >= ? AND due_at < ? "
             "ORDER BY due_at", (_iso(start), _iso(end))).fetchall()
         return [Item.from_row(r) for r in rows]
 
     def overdue(self, before: datetime) -> list[Item]:
-        rows = self.conn.execute(
+        rows = self._run(
             "SELECT * FROM items WHERE kind = 'task' AND status = 'pending' AND due_at < ? "
             "ORDER BY due_at", (_iso(before),)).fetchall()
         return [Item.from_row(r) for r in rows]
 
     def undated_tasks(self) -> list[Item]:
-        rows = self.conn.execute(
+        rows = self._run(
             "SELECT * FROM items WHERE kind = 'task' AND status = 'pending' AND due_at IS NULL "
             "ORDER BY id").fetchall()
         return [Item.from_row(r) for r in rows]
 
     def ideas(self) -> list[Item]:
-        rows = self.conn.execute(
+        rows = self._run(
             "SELECT * FROM items WHERE kind = 'idea' AND status = 'pending' ORDER BY id DESC").fetchall()
         return [Item.from_row(r) for r in rows]

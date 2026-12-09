@@ -36,6 +36,8 @@ class Config:
     gcal_sa_file: str | None
     gcal_sa_json: str | None
     use_claude: bool = False
+    database_url: str | None = None
+    keepalive_url: str | None = None
 
 
 ALIASES = {
@@ -151,4 +153,7 @@ def load_config() -> Config:
         gcal_sa_file=_env("GOOGLE_SERVICE_ACCOUNT_FILE") or None,
         gcal_sa_json=os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip() or None,
         use_claude=use_claude,
+        database_url=_env("DATABASE_URL") or None,
+        # Render tự đặt RENDER_EXTERNAL_URL cho Web Service; bot gọi vào đó để không bị "ngủ"
+        keepalive_url=_env("KEEPALIVE_URL") or _env("RENDER_EXTERNAL_URL") or None,
     )

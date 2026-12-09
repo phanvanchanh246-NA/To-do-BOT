@@ -56,7 +56,7 @@ def item_keyboard(item: Item) -> InlineKeyboardMarkup | None:
 class TodoBot:
     def __init__(self, cfg: Config):
         self.cfg = cfg
-        self.db = DB(cfg.db_path)
+        self.db = DB(cfg.db_path, cfg.database_url)
         gcal = GoogleCalendar(cfg.gcal_id, cfg.gcal_sa_file, str(cfg.tz), cfg.gcal_sa_json)
         self.svc = TodoService(self.db, gcal, cfg.tz, cfg.remind_before_min,
                                cfg.nag_interval_min, cfg.nag_max_times)
@@ -192,6 +192,15 @@ class TodoBot:
             await ctx.bot.send_message(self.chat_id, self.svc.morning_summary(),
                                        parse_mode=ParseMode.HTML)
 
+    async def job_keepalive(self, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        """Render Free tắt dịch vụ sau ~15 phút không có truy cập web: tự gọi vào để giữ thức."""
+        import httpx
+        try:
+            async with httpx.AsyncClient(timeout=20) as client:
+                await client.get(self.cfg.keepalive_url)
+        except Exception as e:
+            log.warning("Tự đánh thức thất bại: %s", e)
+
     async def on_error(self, update: object, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         log.error("Lỗi khi xử lý update", exc_info=ctx.error)
 
@@ -208,6 +217,8 @@ class TodoBot:
         app.add_error_handler(self.on_error)
         app.job_queue.run_repeating(self.job_tick, interval=30, first=5)
         app.job_queue.run_daily(self.job_morning, time=self.cfg.daily_summary_time)
+        if self.cfg.keepalive_url:
+            app.job_queue.run_repeating(self.job_keepalive, interval=600, first=60)
         return app
 
 
@@ -236,7 +247,14 @@ def main() -> None:
     cfg = load_config()
     log.info("Cấu hình OK — user %s, hiểu câu: %s, lịch Google: %s, dữ liệu: %s",
              cfg.allowed_user_id, f"Claude ({cfg.claude_model})" if cfg.use_claude
-             else "cơ bản (chưa có khóa Claude)", "bật" if cfg.gcal_id else "tắt", cfg.db_path)
+             else "cơ bản (chưa có khóa Claude)", "bật" if cfg.gcal_id else "tắt",
+             "Postgres (DATABASE_URL)" if cfg.database_url else f"SQLite {cfg.db_path}")
+    if os.environ.get("RENDER") and not cfg.database_url and not os.path.ismount(
+            os.path.dirname(os.path.abspath(cfg.db_path))):
+        log.warning("⚠️ Đang lưu dữ liệu trên ổ tạm của Render — sẽ MẤT khi khởi động lại. "
+                    "Hãy đặt DATABASE_URL (Supabase miễn phí) hoặc gắn Disk vào /data.")
+    if cfg.keepalive_url:
+        log.info("Tự đánh thức mỗi 10 phút: %s", cfg.keepalive_url)
     app = TodoBot(cfg).build()
     app.post_init = _health_server
     log.info("Bot đang chạy…")
