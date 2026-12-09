@@ -16,7 +16,10 @@ Nhắn tin tự nhiên cho bot → bot ghi thành **việc cần làm** hoặc *
 - **Nhắc việc:** trước 15 phút → đúng giờ → nhắc lại mỗi 30 phút (tối đa 3 lần) nếu chưa bấm ✅.
 - **Nút bấm** trên mỗi lời nhắc: ✅ Xong · ⏰ +15' · ⏰ +1h · 🗑 Hủy · ⛔ Dừng lặp.
 - **7:00 sáng** bot gửi danh sách việc hôm nay và việc quá hạn.
-- **Lệnh:** `/today`, `/tomorrow`, `/week`, `/ideas`, `/x12` (mở mục số 12).
+- **Lệnh:** `/today`, `/tomorrow`, `/week`, `/ideas`, `/x12` (mở mục số 12), `/web`.
+- **Trang web** (`https://<tên>.onrender.com`): xem việc quá hạn / hôm nay / 7 ngày / ý tưởng, thêm việc,
+  bấm Xong / Hoãn / Hủy. Đăng nhập: gõ `/web` trong Telegram để nhận link (hiệu lực 15 phút, giữ đăng nhập 30 ngày),
+  hoặc đặt biến `DASHBOARD_PASSWORD` để đăng nhập bằng mật khẩu.
 
 Mọi thông số (phút nhắc trước, giờ tóm tắt...) chỉnh trong file `.env`.
 
@@ -130,6 +133,7 @@ bot/
   rules.py     Hiểu câu bằng quy tắc (khi chưa có khóa Claude)
   schedule.py  Tính lần lặp kế tiếp, quyết định khi nào nhắc
   gcal.py      Đồng bộ Google Calendar
+  web.py       Giao diện web checklist
   db.py        SQLite
 tests/         pytest (chạy: pip install -r requirements-dev.txt && pytest)
 ```

@@ -38,6 +38,8 @@ class Config:
     use_claude: bool = False
     database_url: str | None = None
     keepalive_url: str | None = None
+    public_url: str | None = None
+    dashboard_password: str | None = None
 
 
 ALIASES = {
@@ -156,4 +158,6 @@ def load_config() -> Config:
         database_url=_env("DATABASE_URL") or None,
         # Render tự đặt RENDER_EXTERNAL_URL cho Web Service; bot gọi vào đó để không bị "ngủ"
         keepalive_url=_env("KEEPALIVE_URL") or _env("RENDER_EXTERNAL_URL") or None,
+        public_url=(_env("PUBLIC_URL") or _env("RENDER_EXTERNAL_URL") or "").rstrip("/") or None,
+        dashboard_password=_env("DASHBOARD_PASSWORD") or None,
     )

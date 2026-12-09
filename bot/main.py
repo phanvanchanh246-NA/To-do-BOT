@@ -16,6 +16,7 @@ from .db import DB, Item
 from .gcal import GoogleCalendar
 from .parser import MessageParser, ParseError
 from .service import TodoService
+from .web import Auth, Dashboard
 
 log = logging.getLogger("todo-bot")
 
@@ -36,6 +37,7 @@ Bot nhắc trước {before} phút, đúng giờ, và nhắc lại nếu chưa b
 /tomorrow — việc ngày mai
 /week — 7 ngày tới + quá hạn
 /ideas — danh sách ý tưởng
+/web — mở checklist trên trình duyệt
 /x&lt;số&gt; — mở một mục (vd /x12)"""
 
 
@@ -61,6 +63,8 @@ class TodoBot:
         self.svc = TodoService(self.db, gcal, cfg.tz, cfg.remind_before_min,
                                cfg.nag_interval_min, cfg.nag_max_times)
         self.parser = MessageParser(cfg.claude_model, cfg.tz, cfg.use_claude)
+        self.auth = Auth(cfg.telegram_token, cfg.dashboard_password)
+        self.dashboard = Dashboard(self.svc, self.parser, self.auth, self.db.pg_error)
 
     # ---------- tiện ích ----------
     def _allowed(self, update: Update) -> bool:
@@ -104,6 +108,18 @@ class TodoBot:
     async def cmd_ideas(self, update: Update, ctx) -> None:
         if self._allowed(update):
             await self._reply(update, self.svc.ideas_list())
+
+    async def cmd_web(self, update: Update, ctx) -> None:
+        if not self._allowed(update):
+            return
+        base = self.cfg.public_url
+        if not base:
+            await self._reply(update, "Chưa biết địa chỉ web của bot. Trên Render hãy đặt biến "
+                                      "<code>PUBLIC_URL</code> = https://&lt;tên&gt;.onrender.com")
+            return
+        link = f"{base.rstrip('/')}/login?t={self.auth.login_token()}"
+        await self._reply(update, f"🌐 <a href=\"{html.escape(link)}\">Mở checklist trên web</a>\n"
+                                  "Link dùng được trong 15 phút, đăng nhập giữ 30 ngày. Đừng chia sẻ link này.")
 
     async def cmd_open(self, update: Update, ctx) -> None:
         if not self._allowed(update):
@@ -214,6 +230,7 @@ class TodoBot:
         app.add_handler(CommandHandler("tomorrow", self.cmd_tomorrow))
         app.add_handler(CommandHandler("week", self.cmd_week))
         app.add_handler(CommandHandler("ideas", self.cmd_ideas))
+        app.add_handler(CommandHandler("web", self.cmd_web))
         app.add_handler(MessageHandler(filters.Regex(r"^/x(\d+)(@\w+)?$"), self.cmd_open))
         app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.on_text))
         app.add_handler(CallbackQueryHandler(self.on_button))
@@ -225,23 +242,25 @@ class TodoBot:
         return app
 
 
-async def _health_server(app: Application) -> None:
-    """Nếu Render tạo dạng Web Service (có biến PORT), mở cổng trả lời 'OK' để Render không báo lỗi."""
+async def _start_web(app: Application) -> None:
+    """Có biến PORT (Render Web Service) thì mở giao diện web checklist trên cổng đó."""
     port = os.environ.get("PORT")
+    bot: "TodoBot" = app.bot_data["todo_bot"]
     if not port:
         return
+    from aiohttp import web
+    runner = web.AppRunner(bot.dashboard.app(), access_log=None)
+    await runner.setup()
+    await web.TCPSite(runner, "0.0.0.0", int(port)).start()
+    app.bot_data["web_runner"] = runner
+    log.info("Giao diện web chạy ở cổng %s%s", port,
+             f" — {bot.cfg.public_url}" if bot.cfg.public_url else "")
 
-    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        try:
-            await reader.read(1024)
-            writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n"
-                         b"Connection: close\r\n\r\nOK")
-            await writer.drain()
-        finally:
-            writer.close()
 
-    app.bot_data["health_server"] = await asyncio.start_server(handle, "0.0.0.0", int(port))
-    log.info("Mở cổng kiểm tra sức khỏe tại %s", port)
+async def _stop_web(app: Application) -> None:
+    runner = app.bot_data.get("web_runner")
+    if runner:
+        await runner.cleanup()
 
 
 def main() -> None:
@@ -258,8 +277,11 @@ def main() -> None:
                     "Hãy đặt DATABASE_URL (Supabase miễn phí) hoặc gắn Disk vào /data.")
     if cfg.keepalive_url:
         log.info("Tự đánh thức mỗi 10 phút: %s", cfg.keepalive_url)
-    app = TodoBot(cfg).build()
-    app.post_init = _health_server
+    todo = TodoBot(cfg)
+    app = todo.build()
+    app.bot_data["todo_bot"] = todo
+    app.post_init = _start_web
+    app.post_shutdown = _stop_web
     log.info("Bot đang chạy…")
     try:
         app.run_polling(allowed_updates=Update.ALL_TYPES)

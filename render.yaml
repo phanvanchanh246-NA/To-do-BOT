@@ -10,7 +10,7 @@ services:
     plan: free
     region: singapore
     autoDeploy: true
-    healthCheckPath: /
+    healthCheckPath: /healthz
     envVars:
       - key: TELEGRAM_BOT_TOKEN
         sync: false
@@ -19,6 +19,8 @@ services:
       - key: DATABASE_URL          # chuỗi kết nối Supabase (Session pooler)
         sync: false
       - key: ANTHROPIC_API_KEY     # tùy chọn — để trống vẫn chạy (chế độ cơ bản)
+        sync: false
+      - key: DASHBOARD_PASSWORD    # tùy chọn — mật khẩu đăng nhập trang web
         sync: false
       - key: GOOGLE_CALENDAR_ID
         sync: false
