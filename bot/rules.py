@@ -244,11 +244,42 @@ def parse_line(line: str, now: datetime) -> ParsedItem | None:
 
 
 HELP_REPLY = ("Chào bạn! Nhắn việc cần làm kèm thời gian, ví dụ \"mai 9h gọi khách A\", "
-              "hoặc \"ý tưởng: ...\" để lưu ý tưởng. Gõ /start để xem hướng dẫn.")
+              "hoặc \"ý tưởng: ...\" để lưu ý tưởng. Muốn xem việc thì hỏi, ví dụ "
+              "\"hôm nay có việc gì?\", \"tuần này còn gì?\". Gõ /start để xem hướng dẫn.")
+
+
+# ---------- nhận biết câu hỏi (khi không có Claude) ----------
+_Q_START = re.compile(
+    r"^(?:(?:cho\s+)?(?:toi|minh|em|tao)\s+)?(?:"
+    r"co\s+(?:viec|gi|lich|hen|hop|y tuong)|con\s+(?:viec|gi|bao nhieu|may)|viec\s+gi|nhung\s+viec|cac\s+viec|"
+    r"liet\s+ke|danh\s+sach|(?:cho\s+\w+\s+)?xem|thong\s+ke|bao\s+cao|tien\s+do|hieu\s+suat|"
+    r"khi\s+nao|bao\s+gio|may\s+gio|luc\s+may|luc\s+nao|lich\s+(?:hom|ngay|mai|tuan|thang|cua)|"
+    r"(?:hom\s+nay|ngay\s+mai|mai|mot|ngay\s+kia|tuan\s+nay|tuan\s+sau|tuan\s+toi|thang\s+nay|"
+    r"thu\s+\w+|chu\s+nhat|cn|toi\s+nay|chieu\s+nay|sang\s+mai)\s+(?:co|con|lam|phai|can)\s+(?:gi|viec|nhung|bao|may|lich|hop)|"
+    r"(?:viec|y tuong)\s+nao|qua\s+han|da\s+(?:xong|lam|hoan thanh)\s+(?:gi|bao|nhung|duoc|may))")
+_Q_ANY = re.compile(r"(?<![\w])(?:bao nhieu|may gio|luc nao|khi nao|bao gio|lam gi|viec gi|nhung gi|the nao|ra sao|nhu the nao)(?![\w])")
+_Q_END = re.compile(r"(?<![\w])(?:khong|ko|k|chua|nhi|vay|nhe ban|ha)\s*$")
+_Q_SCOPE = re.compile(r"^(?:hom nay|ngay mai|mai|mot|tuan nay|tuan sau|toi nay|chieu nay|thu \w+|cn|chu nhat|toi|minh|co)\b")
+
+
+def is_question(text: str) -> bool:
+    """Đoán người dùng đang HỎI (về việc/lịch/tiến độ) chứ không phải nhắn việc mới."""
+    t = text.strip()
+    if not t or "\n" in t:
+        return False
+    n = normalize(t).rstrip(" .!")
+    if IDEA_RE.match(n):
+        return False
+    if t.rstrip().endswith("?"):
+        return True
+    n = n.rstrip("?").strip()
+    return bool(_Q_START.match(n) or _Q_ANY.search(n) or (_Q_END.search(n) and _Q_SCOPE.match(n)))
 
 
 def parse_rules(text: str, now: datetime) -> ParseResult:
     if GREETING_RE.match(normalize(text.strip())):
         return ParseResult([], HELP_REPLY)
+    if is_question(text):
+        return ParseResult([], "", question=True)
     items = [p for line in text.splitlines() if (p := parse_line(line, now))]
     return ParseResult(items, "" if items else HELP_REPLY)

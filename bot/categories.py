@@ -61,6 +61,17 @@ _TAG_ALIASES = {
 _PRIO_RE = re.compile(r"(?:^|\s)(!{1,3})(?=\s|$)|(?<![\w])(gap|khan|khan cap|quan trong|uu tien)(?![\w])")
 
 
+_ACCENTED_PRIO = {"gap": "gấp", "khan": "khẩn"}
+
+
+def _prio_ok(original: str, m: re.Match) -> bool:
+    """"gap"/"khan" chỉ tính khi viết có dấu đúng ("gấp", "khẩn") — tránh nhầm "gặp chị Mai", "khăn"."""
+    w = m.group(2)
+    if w not in _ACCENTED_PRIO:
+        return True
+    return original[m.start(2):m.end(2)].lower() == _ACCENTED_PRIO[w]
+
+
 def classify(title: str) -> str:
     """Đoán nhóm từ tiêu đề; nhóm có nhiều từ khóa khớp nhất thắng, hòa thì theo thứ tự CATEGORIES."""
     n = _norm(title)
@@ -87,7 +98,7 @@ def extract_tags(title: str) -> tuple[str, str | None, str]:
                         title)
     priority = "normal"
     n = _norm(clean)
-    m = _PRIO_RE.search(n)
+    m = next((m for m in _PRIO_RE.finditer(n) if _prio_ok(clean, m)), None)
     if m:
         priority = "high"
         if m.group(1):  # chỉ bỏ dấu '!' khỏi tiêu đề, giữ chữ "gấp/quan trọng" vì có nghĩa

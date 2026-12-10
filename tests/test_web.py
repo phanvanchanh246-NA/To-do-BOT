@@ -90,3 +90,13 @@ async def test_dashboard_flow(env):
     assert (await client.get("/?view=week")).status == 200
     r = await client.post("/logout", allow_redirects=False)
     assert r.status == 302
+
+
+async def test_ask_question_on_web(env):
+    svc, auth, client = env
+    await login(client, auth)
+    svc.db.add("idea", "Mở quán cafe sách")
+    r = await client.post("/add", data={"text": "liệt kê ý tưởng"})
+    text = await r.text()
+    assert "Bạn hỏi" in text and "Mở quán cafe sách" in text and "/x" not in text.split("Bạn hỏi")[1][:300]
+    assert svc.db.ideas()[0].title == "Mở quán cafe sách" and len(svc.db.ideas()) == 1  # không bị thêm thành việc

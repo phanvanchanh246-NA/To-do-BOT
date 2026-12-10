@@ -14,6 +14,12 @@ Nhắn tin tự nhiên cho bot → bot ghi thành **việc cần làm** hoặc *
 | `mai 9h nộp báo cáo ! #congviec` | `!` (hoặc "gấp", "quan trọng") = ưu tiên cao ★; `#congviec` chọn nhóm |
 | Nhiều dòng | Mỗi dòng thành một mục |
 
+**Hỏi bot** về việc của bạn — bot tra dữ liệu và trả lời (không lưu thành việc mới):
+`hôm nay có việc gì?` · `mai mấy giờ họp?` · `tuần này còn gì?` · `việc nào quá hạn?` ·
+`khi nào gặp chị Mai?` · `thứ 6 có lịch gì?` · `tuần này làm được bao nhiêu?` · `liệt kê ý tưởng`.
+Có khóa Claude thì trả lời tự nhiên như trợ lý; không có thì bot tự tra cứu bằng quy tắc.
+Hỏi được cả trong ô nhập trên trang web.
+
 Nhóm việc: 💼 Công việc · 🙂 Cá nhân · 💪 Sức khỏe · 📚 Học tập · 💰 Tài chính · 🏠 Gia đình · 📌 Khác.
 Không ghi `#nhóm` thì bot tự đoán; đổi lại được trên trang web.
 
@@ -23,7 +29,8 @@ Không ghi `#nhóm` thì bot tự đoán; đổi lại được trên trang web.
 - **21:00 tối** báo cáo cuối ngày: xong bao nhiêu, đúng hạn bao nhiêu, việc còn lại kèm nút ✅ / → Mai.
 - **Chủ nhật 20:00** đánh giá tuần (có khóa Claude thì AI viết nhận xét, không có thì bot tự tổng hợp).
 - **Lệnh:** `/today`, `/tomorrow`, `/week`, `/ideas`, `/report` (báo cáo hôm nay), `/x12` (mở mục số 12), `/web`.
-- **Trang web / Dashboard** (`https://<tên>.onrender.com`): tỉ lệ hoàn thành, tỉ lệ đúng hạn (so với kỳ trước),
+- **Trang web / Dashboard** (`https://<tên>.onrender.com`): việc cần làm ở ngay đầu trang (quá hạn → hôm nay →
+  chưa có giờ, bấm ○ là xong), vòng tiến độ hôm nay; bên dưới là tỉ lệ hoàn thành, tỉ lệ đúng hạn (so với kỳ trước),
   biểu đồ theo ngày, theo nhóm, theo buổi; gợi ý thông minh; danh sách "Nên làm trước"; đánh giá tuần;
   danh sách việc với ★ ưu tiên, đổi nhóm, Xong / +1h / → Mai / Hủy. Xem 7 hoặc 30 ngày. Đăng nhập: gõ `/web` trong Telegram để nhận link (hiệu lực 15 phút, giữ đăng nhập 30 ngày),
   hoặc đặt biến `DASHBOARD_PASSWORD` để đăng nhập bằng mật khẩu.
@@ -144,6 +151,7 @@ bot/
   stats.py     Tính tỉ lệ hoàn thành, đúng hạn, nhận xét tự động
   reports.py   Báo cáo cuối ngày và đánh giá tuần (AI hoặc tự tổng hợp)
   categories.py Nhóm việc, #tag và mức ưu tiên
+  assistant.py Trả lời câu hỏi về việc/lịch/tiến độ (Claude hoặc quy tắc)
   db.py        SQLite
 tests/         pytest (chạy: pip install -r requirements-dev.txt && pytest)
 ```

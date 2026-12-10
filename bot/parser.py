@@ -36,8 +36,15 @@ category: cong_viec (công việc, khách hàng, họp, báo cáo), ca_nhan (vi�
   suc_khoe (tập luyện, thuốc, khám), hoc_tap (học, đọc sách, thi), tai_chinh (tiền, hóa đơn, ngân hàng),
   gia_dinh (bố mẹ, vợ chồng, con cái), khac (không rõ). Có thẻ #congviec/#suckhoe… thì theo thẻ.
 priority: high nếu có "!", "gấp", "khẩn", "quan trọng", "ưu tiên"; còn lại normal.
-Nếu tin nhắn không phải việc hay ý tưởng (chào hỏi, câu hỏi...), trả về items rỗng và
-viết reply ngắn, thân thiện bằng tiếng Việt gợi ý cách dùng. Ngược lại reply để rỗng."""
+intent:
+- "add": tin nhắn là việc cần làm / ý tưởng cần lưu (mặc định).
+- "question": người dùng HỎI về việc, lịch, tiến độ của họ — ví dụ "hôm nay có việc gì",
+  "mai mấy giờ họp", "tuần này còn gì", "việc nào quá hạn", "tôi làm được bao nhiêu rồi",
+  "khi nào gặp chị Mai", "liệt kê ý tưởng". Khi đó items rỗng, reply rỗng (bot sẽ tra dữ liệu để trả lời).
+  Lưu ý: "nhắc tôi hỏi chị Mai về hợp đồng" là việc cần làm (add), không phải câu hỏi.
+- "chat": chào hỏi, cảm ơn, nói chuyện khác. items rỗng, viết reply ngắn, thân thiện bằng tiếng Việt
+  gợi ý cách dùng (nhắn việc kèm giờ, hoặc hỏi "hôm nay có việc gì?").
+Với "add" thì reply để rỗng."""
 
 SCHEMA = {
     "type": "object",
@@ -59,9 +66,10 @@ SCHEMA = {
                 "additionalProperties": False,
             },
         },
+        "intent": {"type": "string", "enum": ["add", "question", "chat"]},
         "reply": {"type": "string"},
     },
-    "required": ["items", "reply"],
+    "required": ["items", "intent", "reply"],
     "additionalProperties": False,
 }
 
@@ -81,6 +89,7 @@ class ParsedItem:
 class ParseResult:
     items: list[ParsedItem]
     reply: str
+    question: bool = False  # người dùng đang HỎI về việc của mình (không thêm việc mới)
 
 
 class ParseError(Exception):
@@ -116,6 +125,8 @@ def convert(data: dict, tz: ZoneInfo) -> ParseResult:
         items.append(ParsedItem(kind, title, due, all_day, recurrence,
                                 cat if cat in CATEGORIES else None,
                                 "high" if raw.get("priority") == "high" else "normal"))
+    if data.get("intent") == "question":
+        return ParseResult([], "", question=True)
     return ParseResult(items, data.get("reply", "").strip())
 
 

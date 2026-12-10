@@ -14,6 +14,7 @@ from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, Con
 from .config import Config, load_config
 from .db import DB, Item
 from .gcal import GoogleCalendar
+from .assistant import Assistant
 from .parser import MessageParser, ParseError
 from .service import TodoService
 from .reports import daily_report, weekly_message, weekly_report
@@ -30,6 +31,11 @@ Cứ nhắn tự nhiên, ví dụ:
 • <code>thứ 7 đi siêu thị</code> (cả ngày)
 • <code>ý tưởng: làm video review sản phẩm</code>
 • Nhiều việc một lúc: mỗi dòng một việc
+
+<b>Hỏi bot</b> bất cứ điều gì về việc của bạn:
+• <code>hôm nay có việc gì?</code> · <code>mai mấy giờ họp?</code>
+• <code>tuần này còn gì?</code> · <code>việc nào quá hạn?</code>
+• <code>khi nào gặp chị Mai?</code> · <code>tuần này làm được bao nhiêu?</code>
 
 Bot nhắc trước {before} phút, đúng giờ, và nhắc lại nếu chưa bấm ✅.
 
@@ -79,8 +85,10 @@ class TodoBot:
         self.svc = TodoService(self.db, gcal, cfg.tz, cfg.remind_before_min,
                                cfg.nag_interval_min, cfg.nag_max_times)
         self.parser = MessageParser(cfg.claude_model, cfg.tz, cfg.use_claude)
+        self.assistant = Assistant(self.svc, self.parser.client, cfg.claude_model)
         self.auth = Auth(cfg.telegram_token, cfg.dashboard_password)
-        self.dashboard = Dashboard(self.svc, self.parser, self.auth, self.db.pg_error, weekly=self.make_weekly)
+        self.dashboard = Dashboard(self.svc, self.parser, self.auth, self.db.pg_error, weekly=self.make_weekly,
+                                   assistant=self.assistant)
 
     # ---------- tiện ích ----------
     def _allowed(self, update: Update) -> bool:
@@ -164,6 +172,9 @@ class TodoBot:
             result = await self.parser.parse(text, datetime.now(self.cfg.tz))
         except ParseError as e:
             await self._reply(update, f"⚠️ {html.escape(str(e))}")
+            return
+        if result.question:
+            await self._reply(update, await self.assistant.answer(text))
             return
         if not result.items:
             await self._reply(update, html.escape(result.reply or "Mình chưa hiểu, gõ /start để xem hướng dẫn."))
